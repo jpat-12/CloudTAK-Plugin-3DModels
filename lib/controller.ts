@@ -9,9 +9,10 @@
 
 import { watch, type WatchStopHandle } from 'vue';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { allModels, loadManifest, modelById, type ModelDefinition } from './models.ts';
+import { allModels, catalog, loadManifest, modelById, type ModelDefinition } from './models.ts';
 import { settings, status, ensureModelState, type ModelStatus } from './settings.ts';
-import { readLocalFile, restoreLocalModels, removeLocalModel, setLocalUnlit } from './local-models.ts';
+import { readLocalFile, restoreLocalModels, removeLocalModel, setLocalUnlit, localInfo } from './local-models.ts';
+import { allowedOversize } from './oversize.ts';
 
 type LayerModule = typeof import('./model-layer.ts');
 type ModelLayer = InstanceType<LayerModule['ModelLayer']>;
@@ -64,10 +65,15 @@ function attributionHtml(model: ModelDefinition): string | null {
 }
 
 function sourceFor(model: ModelDefinition): ModelSource {
+    // No limit once the user chose Load anyway (only offered when models.json says "ask").
+    const maxBytes = allowedOversize.has(model.id) ? undefined : catalog.limits.maxModelBytes;
     if (model.source === 'local') {
-        return { kind: 'local', id: model.id, label: model.name, read: () => readLocalFile(model.id) };
+        return {
+            kind: 'local', id: model.id, label: model.name, size: localInfo[model.id]?.size ?? 0,
+            maxBytes, read: () => readLocalFile(model.id)
+        };
     }
-    return { kind: 'url', url: settings[model.id]?.url || model.url };
+    return { kind: 'url', url: settings[model.id]?.url || model.url, maxBytes };
 }
 
 // Custom layers have no source, so MapLibre's attribution control would never credit the
@@ -138,7 +144,7 @@ async function show(id: string): Promise<void> {
 
 function hide(id: string): void {
     layers.delete(id);
-    setStatus(id, { state: 'idle', message: '', progress: null });
+    setStatus(id, { state: 'idle', message: '', progress: null, oversize: null });
     if (!map) return;
     try {
         if (map.getLayer(layerId(id))) map.removeLayer(layerId(id));
@@ -228,7 +234,7 @@ export function detach(): void {
         } catch {
             // Map is tearing down.
         }
-        setStatus(id, { state: 'idle', message: '', progress: null });
+        setStatus(id, { state: 'idle', message: '', progress: null, oversize: null });
     }
     layers.clear();
     map = null;
@@ -259,6 +265,16 @@ export async function reload(id: string): Promise<void> {
     mod.forget(mod.sourceKey(sourceFor(model)));
     hide(id);
     if (s.visible) await show(id);
+}
+
+/**
+ * Load a model that is above the size limit anyway, for this session. Only when models.json
+ * says "oversize": "ask"; with "refuse" nothing happens.
+ */
+export async function loadAnyway(id: string): Promise<void> {
+    if (catalog.limits.oversize !== 'ask') return;
+    allowedOversize.add(id);
+    await reload(id);
 }
 
 /** Take a local model off the map and out of this browser. */

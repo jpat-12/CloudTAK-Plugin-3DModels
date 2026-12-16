@@ -14,6 +14,9 @@
 
 import { reactive } from 'vue';
 import { ensureModelState } from './settings.ts';
+import {
+    checkEntry, checkManifest, entryLabel, DEFAULT_MAX_MODEL_BYTES, type ManifestLimits
+} from './manifest-schema.ts';
 
 /** Where hosted models are listed. Relative model URLs resolve against this file's URL. */
 export const MANIFEST_URL = '/plugin-3d-models/models.json';
@@ -91,11 +94,14 @@ export const catalog = reactive<{
     manifest: { state: ManifestState; message: string };
     /** Organizations can turn local files off in models.json ("allowLocalFiles": false). */
     allowLocalFiles: boolean;
+    /** File size limit from models.json ("maxModelBytes", "oversize"), or the defaults. */
+    limits: ManifestLimits;
 }>({
     hosted: [],
     local: [],
     manifest: { state: 'loading', message: '' },
-    allowLocalFiles: true
+    allowLocalFiles: true,
+    limits: { maxModelBytes: DEFAULT_MAX_MODEL_BYTES, oversize: 'ask' }
 });
 
 export function allModels(): ModelDefinition[] {
@@ -111,37 +117,28 @@ export function defaultPlacement(lat: number, lon: number): ModelPlacement {
 }
 
 // --- models.json --------------------------------------------------------------------------
-
-const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-
-function num(v: unknown, fallback: number): number {
-    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
-}
+// The rules live in manifest-schema.ts (and ../schema/models.schema.json); this turns an entry
+// that passed them into a ModelDefinition with the defaults filled in.
 
 function str(v: unknown): string | undefined {
     return typeof v === 'string' && v.trim() ? v.trim() : undefined;
 }
 
+function num(v: unknown, fallback: number): number {
+    return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
 /**
  * Turn one models.json entry into a ModelDefinition, filling in defaults. Throws a message
- * naming the problem, which the panel shows to whoever is setting the file up.
+ * naming every problem, which the panel shows to whoever is setting the file up.
  */
 export function parseManifestEntry(raw: unknown, baseUrl: string, index: number): ModelDefinition {
-    const where = `models.json model #${index + 1}`;
-    if (!raw || typeof raw !== 'object') throw new Error(`${where} is not an object`);
+    const { errors } = checkEntry(raw);
+    if (errors.length) throw new Error(`${entryLabel(raw, index)}: ${errors.join('; ')}`);
+
     const e = raw as Record<string, unknown>;
-
-    const id = str(e.id);
-    if (!id || !ID_RE.test(id) || id.startsWith('local-')) {
-        throw new Error(`${where}: "id" must be letters, digits, "-" or "_" (and not start with "local-")`);
-    }
-    const url = str(e.url);
-    if (!url) throw new Error(`${where} (${id}): "url" is missing`);
-
-    const p = (e.placement && typeof e.placement === 'object' ? e.placement : {}) as Record<string, unknown>;
-    if (typeof p.lat !== 'number' || typeof p.lon !== 'number') {
-        throw new Error(`${where} (${id}): "placement" needs numeric "lat" and "lon"`);
-    }
+    const id = (e.id as string).trim();
+    const p = e.placement as Record<string, unknown>;
 
     let attribution: ModelAttribution | undefined;
     if (e.attribution && typeof e.attribution === 'object') {
@@ -161,10 +158,10 @@ export function parseManifestEntry(raw: unknown, baseUrl: string, index: number)
         source: 'hosted',
         name: str(e.name) ?? id,
         description: str(e.description),
-        url: new URL(url, baseUrl).href,
+        url: new URL((e.url as string).trim(), baseUrl).href,
         placement: {
-            lat: p.lat,
-            lon: p.lon,
+            lat: p.lat as number,
+            lon: p.lon as number,
             heading: num(p.heading, 0),
             scale: num(p.scale, 1),
             altitude: num(p.altitude, 0),
@@ -217,19 +214,26 @@ export function loadManifest(force = false): Promise<void> {
             return;
         }
 
-        const doc = (Array.isArray(json) ? { models: json } : json) as Record<string, unknown>;
-        catalog.allowLocalFiles = doc.allowLocalFiles !== false;
-        const entries = Array.isArray(doc.models) ? doc.models : [];
+        const check = checkManifest(json);
+        catalog.allowLocalFiles = check.allowLocalFiles;
+        catalog.limits = check.limits;
+        if (check.fatal) {
+            catalog.hosted = [];
+            catalog.manifest = { state: 'error', message: `models.json: ${check.fatal}` };
+            return;
+        }
 
         const models: ModelDefinition[] = [];
         const problems: string[] = [];
+        const notes: string[] = [...check.warnings];
         const seen = new Set<string>();
-        entries.forEach((raw, i) => {
+        check.entries.forEach((raw, i) => {
             try {
                 const model = parseManifestEntry(raw, base, i);
-                if (seen.has(model.id)) throw new Error(`models.json: id "${model.id}" is used twice`);
+                if (seen.has(model.id)) throw new Error(`${entryLabel(raw, i)}: id "${model.id}" is used twice`);
                 seen.add(model.id);
                 models.push(model);
+                for (const w of checkEntry(raw).warnings) notes.push(`${entryLabel(raw, i)}: ${w}`);
             } catch (err) {
                 problems.push(err instanceof Error ? err.message : String(err));
             }
@@ -237,9 +241,14 @@ export function loadManifest(force = false): Promise<void> {
         // Settings first, so every card has them by the time it renders.
         for (const model of models) ensureModelState(model);
         catalog.hosted = models;
-        catalog.manifest = problems.length
-            ? { state: 'error', message: `Skipped ${problems.length} model(s): ${problems.join('; ')}` }
-            : { state: models.length ? 'ready' : 'none', message: '' };
+        // Skipped models are an error; ignored fields only a note (state stays ready/none).
+        const parts: string[] = [];
+        if (problems.length) parts.push(`Skipped ${problems.length} model(s) in models.json: ${problems.join(' | ')}`);
+        if (notes.length) parts.push(`models.json: ${notes.join(' | ')}`);
+        catalog.manifest = {
+            state: problems.length ? 'error' : models.length ? 'ready' : 'none',
+            message: parts.join(' — ')
+        };
     })();
     return manifestLoad;
 }

@@ -1,0 +1,83 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://github.com/jpat-12/CloudTAK-Plugin-3DModels/blob/main/schema/models.schema.json",
+    "title": "CloudTAK 3D Models: models.json",
+    "description": "The list of hosted 3D models, served at /plugin-3d-models/models.json. The plugin checks the same rules on load (lib/manifest-schema.ts): an entry that breaks them is skipped and the panel names the problem; unknown fields are reported and ignored.",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "$schema": { "type": "string" },
+        "allowLocalFiles": {
+            "type": "boolean",
+            "default": true,
+            "description": "false hides \"Open a model file\" for everyone on this CloudTAK."
+        },
+        "maxModelBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 52428800,
+            "description": "Largest model file, in bytes, that loads without asking (hosted and local). Default 50 MiB."
+        },
+        "oversize": {
+            "enum": ["ask", "refuse"],
+            "default": "ask",
+            "description": "What happens above maxModelBytes: \"ask\" offers Load anyway, \"refuse\" never loads the file."
+        },
+        "models": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/model" }
+        }
+    },
+    "$defs": {
+        "model": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "url", "placement"],
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "pattern": "^(?!local-)[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+                    "description": "Stable id; users' saved placements are keyed by it. Must not start with \"local-\"."
+                },
+                "name": { "type": "string" },
+                "description": { "type": "string" },
+                "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The .glb, relative to models.json or an absolute path on the same server."
+                },
+                "placement": { "$ref": "#/$defs/placement" },
+                "recenter": { "type": "boolean", "default": true },
+                "ground": { "enum": ["auto", "lowest"], "default": "auto" },
+                "unlit": { "type": "boolean", "default": true },
+                "flyToZoom": { "type": "number", "minimum": 0, "maximum": 24, "default": 16.5 },
+                "attribution": { "$ref": "#/$defs/attribution" }
+            }
+        },
+        "placement": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["lat", "lon"],
+            "properties": {
+                "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+                "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+                "heading": { "type": "number", "default": 0, "description": "Degrees clockwise from north." },
+                "scale": { "type": "number", "exclusiveMinimum": 0, "default": 1 },
+                "altitude": { "type": "number", "default": 0, "description": "Metres added to the ground height." },
+                "clampToTerrain": { "type": "boolean", "default": true }
+            }
+        },
+        "attribution": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "title": { "type": "string" },
+                "author": { "type": "string" },
+                "url": { "type": "string" },
+                "license": { "type": "string" },
+                "licenseUrl": { "type": "string" },
+                "changes": { "type": "string" }
+            }
+        }
+    }
+}

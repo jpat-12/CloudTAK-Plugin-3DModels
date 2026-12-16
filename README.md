@@ -41,15 +41,21 @@ index.ts                    entry: install / enable / disable
 components/ModelsPanel.vue  the menu panel: model lists and "Open a model file"
 components/ModelCard.vue    one model: switch, status, placement editor, credit
 lib/models.ts               model types, and loading models.json
+lib/manifest-schema.ts      the models.json rules and their error messages
+lib/oversize.ts             the model file size limit
 lib/local-models.ts         models opened from the user's device (memory / IndexedDB)
 lib/settings.ts             per-user show/placement settings (localStorage)
 lib/controller.ts           adds/removes map layers; re-adds them after a basemap change
 lib/model-layer.ts          the three.js custom layer and GLB loading
 lib/cloudtak-ui.ts          the one reach into CloudTAK internals (MenuTemplate)
 vendor/three/               vendored three.js r187 + hand-written .d.ts (see its README)
+schema/models.schema.json   JSON Schema for models.json (editors, a pack's CI)
 examples/model-pack/        template for an organization's model pack
 tools/optimize-model.mjs    shrink a GLB for the web (gltf-transform)
 tools/check.sh              lint + type-check inside a CloudTAK checkout
+tools/test-manifest.mjs     tests for the models.json rules
+VERIFY.md                   manual test: load, place, adjust, copy placement
+CLAUDE.md                   notes for coding agents
 install.sh                  add to a CloudTAK deployment and rebuild
 ```
 
@@ -89,6 +95,8 @@ If no `models.json` is deployed, the panel says so and users can still open thei
 ```json
 {
     "allowLocalFiles": true,
+    "maxModelBytes": 52428800,
+    "oversize": "ask",
     "models": [
         {
             "id": "hq-building",
@@ -108,22 +116,47 @@ If no `models.json` is deployed, the panel says so and users can still open thei
 | Field | Required | Default | Meaning |
 |---|---|---|---|
 | `allowLocalFiles` | no | `true` | `false` hides "Open a model file" for everyone on this CloudTAK. |
+| `maxModelBytes` | no | `52428800` (50 MiB) | Largest model file that loads without asking, hosted or local. See [Size limit](#size-limit). |
+| `oversize` | no | `"ask"` | Above the limit: `"ask"` offers **Load anyway**, `"refuse"` never loads the file. |
 | `id` | yes | | Stable id: letters, digits, `-`, `_`. Users' saved placements are keyed by it, so don't change it once shipped. |
 | `name`, `description` | no | the id | Shown in the panel. |
 | `url` | yes | | The `.glb`, relative to `models.json` or an absolute path on the same server. |
-| `placement.lat`, `placement.lon` | yes | | Where the model's ground centre goes. |
+| `placement.lat`, `placement.lon` | yes | | Where the model's ground centre goes: lat −90…90, lon −180…180. |
 | `placement.heading` | no | `0` | Degrees clockwise from north. |
-| `placement.scale` | no | `1` | Multiplier on the file's units (1 = metres). |
+| `placement.scale` | no | `1` | Multiplier on the file's units (1 = metres). Above 0. |
 | `placement.altitude` | no | `0` | Metres added to the ground height. |
 | `placement.clampToTerrain` | no | `true` | Sit on 3D terrain when it is on. |
 | `recenter` | no | `true` | Move the model's centre to the anchor. Turn off if the file's origin is already the anchor. |
 | `ground` | no | `"auto"` | `"auto"` finds a scan's ground; `"lowest"` uses the lowest point (clean models). |
 | `unlit` | no | `true` | Draw without lighting. Right for photogrammetry; use `false` for CAD or hand-made models. |
-| `flyToZoom` | no | `16.5` | Zoom for **Fly to**. |
+| `flyToZoom` | no | `16.5` | Zoom for **Fly to**, 0–24. |
 | `attribution` | no | | `title`, `author`, `url`, `license`, `licenseUrl`, `changes`. Shown in the panel and the map credits. |
 
-Entries with a problem are skipped and the panel names the problem; the rest still load. The
+The plugin checks the file when it loads it. An entry with a problem (a missing field, the wrong
+type, a value out of range) is skipped and the panel says which entry and why, for example
+`models[0] (hq-building): placement.lat must be a number from -90 to 90, got "39.1"`; the rest
+still load. A field the plugin doesn't know (usually a typo) is ignored and named in a note. The
 list is fetched with revalidation, so an updated `models.json` shows up on the next page load.
+
+The same rules are in [`schema/models.schema.json`](schema/models.schema.json) (JSON Schema
+2020-12); a `"$schema"` key in `models.json` is allowed. Point your editor at it, or check a pack in CI, e.g.
+`npx ajv-cli validate --spec=draft2020 -s schema/models.schema.json -d models.json`.
+
+### Size limit
+
+three.js parses a model on the browser's main thread, so a very large GLB can freeze CloudTAK for
+a long time (and run a tablet out of memory). Files above `maxModelBytes` (default 50 MiB) are
+stopped before they are parsed:
+
+- A hosted model stops downloading as soon as it is known to be too big (from the server's
+  `Content-Length`, or while it arrives). Its card says so.
+- A local file is checked before it is read.
+- With `"oversize": "ask"` (default) the user can choose **Load anyway** on the card, or **Open
+  anyway** for a local file. The choice lasts until the page is reloaded.
+- With `"oversize": "refuse"` the file is not loaded at all.
+
+Shrinking the model ([Preparing a model](#preparing-a-model)) is the better fix: a few MB is
+normal after optimizing.
 
 ## Models from the user's device
 
@@ -140,8 +173,8 @@ and the user places it with the same editor as hosted models.
 - A `.gltf` with separate `.bin`/texture files is refused, because resolving those would mean
   requesting them from the server. Convert it to `.glb` first (for example with
   `npx @gltf-transform/cli copy model.gltf model.glb`).
-- Large files are fine for the browser but slow on tablets; `tools/optimize-model.mjs` shrinks
-  them.
+- Files above the [size limit](#size-limit) ask first (or are refused, if the admin chose so);
+  `tools/optimize-model.mjs` shrinks them.
 
 An admin who doesn't want this can set `"allowLocalFiles": false` in `models.json`.
 
@@ -221,14 +254,41 @@ and fails the whole image if they fail. To run the same checks:
 ```sh
 cd /path/to/CloudTAK/app && npm install
 /path/to/this/repo/tools/check.sh /path/to/CloudTAK
+node --test tools/test-manifest.mjs      # the models.json rules (Node 22.18+)
 ```
 
-Lint and type-check pass against CloudTAK 14.3.0 (`dfpc-coe/CloudTAK@23ce6fc`, 2026-11-26);
-rendering was first tested against 14.1.1 with MapLibre GL JS 6.19. The older `api/web/` layout is supported by `install.sh` but was not tested.
+Lint and type-check pass against CloudTAK 14.17.3 (2026-12-16) and 14.3.0
+(`dfpc-coe/CloudTAK@23ce6fc`, 2026-11-26); rendering was first tested against 14.1.1 with
+MapLibre GL JS 6.19. The older `api/web/` layout is supported by `install.sh` but was not tested.
+[`VERIFY.md`](VERIFY.md) is the manual test to run in a browser before a release.
 
 ## Credits and licenses
 
 - The example model pack lists the **IU Memorial Stadium** model by [IU3D](https://sketchfab.com/3d-models/iu-memorial-stadium-37bd3ddfc39941bda2c8550087b6387f),
   licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: decimated,
   quantized and texture-compressed for web use.
-- **three.js** r187, MIT, vendored in `vendor/three/`.
+- **[three.js](https://threejs.org)** r187 (`three@0.187.0`), vendored in `vendor/three/`
+  with its license file [`vendor/three/LICENSE`](vendor/three/LICENSE). three.js is released
+  under the MIT License:
+
+  > The MIT License
+  >
+  > Copyright © 2010-2026 three.js authors
+  >
+  > Permission is hereby granted, free of charge, to any person obtaining a copy
+  > of this software and associated documentation files (the "Software"), to deal
+  > in the Software without restriction, including without limitation the rights
+  > to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  > copies of the Software, and to permit persons to whom the Software is
+  > furnished to do so, subject to the following conditions:
+  >
+  > The above copyright notice and this permission notice shall be included in
+  > all copies or substantial portions of the Software.
+  >
+  > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  > IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  > FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  > AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  > LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  > THE SOFTWARE.

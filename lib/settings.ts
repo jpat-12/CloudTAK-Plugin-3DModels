@@ -30,6 +30,8 @@ export interface ModelStatus {
         groundAboveLowest: number;
         bytes: number;
     } | null;
+    /** Set when the file is above the size limit and was not loaded. */
+    oversize?: { bytes: number; limit: number } | null;
 }
 
 function readSaved(): Record<string, Partial<ModelSettings>> {
@@ -76,7 +78,7 @@ export function ensureModelState(model: ModelDefinition): void {
         };
     }
     if (!status[model.id]) {
-        status[model.id] = { state: 'idle', message: '', progress: null, info: null };
+        status[model.id] = { state: 'idle', message: '', progress: null, info: null, oversize: null };
     }
 }
 

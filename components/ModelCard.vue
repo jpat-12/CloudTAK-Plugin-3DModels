@@ -54,7 +54,15 @@
                     v-text='` ${Math.round((st.progress || 0) * 100)}%`'
                 />
                 <button
-                    v-if='st.state === "error"'
+                    v-if='st.state === "error" && st.oversize && catalog.limits.oversize === "ask"'
+                    class='btn btn-sm btn-link p-0 ms-1 align-baseline'
+                    :title='`Load this ${formatBytes(st.oversize.bytes)} model anyway, for this session`'
+                    @click='loadAnyway(model.id)'
+                >
+                    Load anyway
+                </button>
+                <button
+                    v-else-if='st.state === "error" && !st.oversize'
                     class='btn btn-sm btn-link p-0 ms-1 align-baseline'
                     @click='reload(model.id)'
                 >
@@ -409,10 +417,11 @@ import {
     IconTrash,
     IconLock
 } from '@tabler/icons-vue';
-import type { ModelDefinition } from '../lib/models.ts';
+import { catalog, type ModelDefinition } from '../lib/models.ts';
+import { formatBytes } from '../lib/manifest-schema.ts';
 import { settings, status, resetPlacement } from '../lib/settings.ts';
 import { localInfo } from '../lib/local-models.ts';
-import { flyTo, reload, currentMap, removeLocal, setUnlit } from '../lib/controller.ts';
+import { flyTo, reload, loadAnyway, currentMap, removeLocal, setUnlit } from '../lib/controller.ts';
 
 const props = defineProps<{ model: ModelDefinition }>();
 

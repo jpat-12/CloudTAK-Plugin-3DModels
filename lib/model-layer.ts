@@ -10,6 +10,7 @@ import { MercatorCoordinate } from 'maplibre-gl';
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from 'maplibre-gl';
 import type { ModelDefinition, ModelPlacement } from './models.ts';
 import type { ModelStatus } from './settings.ts';
+import { OversizeError } from './oversize.ts';
 
 const GLB_MAGIC = 0x46546C67; // 'glTF', little-endian
 
@@ -36,7 +37,12 @@ export function forget(key: string): void {
     cache.delete(key);
 }
 
-async function download(url: string, onProgress: (p: number | null) => void): Promise<ArrayBuffer> {
+/**
+ * Download a hosted model. With maxBytes, stop as soon as the file is known to be larger (from
+ * Content-Length, or while streaming when the server doesn't send one), so a huge file neither
+ * fills memory nor reaches the parser that would freeze the tab.
+ */
+async function download(url: string, onProgress: (p: number | null) => void, maxBytes?: number): Promise<ArrayBuffer> {
     let res: Response;
     try {
         res = await fetch(url, { credentials: 'same-origin' });
@@ -48,20 +54,31 @@ async function download(url: string, onProgress: (p: number | null) => void): Pr
     if (!res.ok) throw new Error(`Model download failed: HTTP ${res.status} for ${url}`);
 
     const total = Number(res.headers.get('content-length')) || 0;
-    if (!res.body || !total) {
+    if (maxBytes !== undefined && total > maxBytes) {
+        void res.body?.cancel();
+        throw new OversizeError(total, maxBytes, false);
+    }
+    if (!res.body) {
         onProgress(null);
-        return await res.arrayBuffer();
+        const buffer = await res.arrayBuffer();
+        if (maxBytes !== undefined && buffer.byteLength > maxBytes) throw new OversizeError(buffer.byteLength, maxBytes, false);
+        return buffer;
     }
 
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
     let received = 0;
+    if (!total) onProgress(null);
     for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         chunks.push(value);
         received += value.byteLength;
-        onProgress(Math.min(1, received / total));
+        if (maxBytes !== undefined && received > maxBytes) {
+            void reader.cancel();
+            throw new OversizeError(received, maxBytes, true);
+        }
+        if (total) onProgress(Math.min(1, received / total));
     }
 
     const out = new Uint8Array(received);
@@ -187,8 +204,8 @@ function glbJson(buffer: ArrayBuffer): GlbJson {
  * that is read in the browser and never uploaded (local).
  */
 export type ModelSource =
-    | { kind: 'url'; url: string }
-    | { kind: 'local'; id: string; label: string; read: () => Promise<ArrayBuffer> };
+    | { kind: 'url'; url: string; maxBytes?: number }
+    | { kind: 'local'; id: string; label: string; size: number; maxBytes?: number; read: () => Promise<ArrayBuffer> };
 
 export function sourceKey(src: ModelSource): string {
     return src.kind === 'url' ? `url:${src.url}` : `local:${src.id}`;
@@ -196,7 +213,10 @@ export function sourceKey(src: ModelSource): string {
 
 async function loadModel(model: ModelDefinition, src: ModelSource, onProgress: (p: number | null) => void): Promise<LoadedModel> {
     const url = src.kind === 'url' ? src.url : src.label;
-    const buffer = src.kind === 'url' ? await download(src.url, onProgress) : await src.read();
+    if (src.kind === 'local' && src.maxBytes !== undefined && src.size > src.maxBytes) {
+        throw new OversizeError(src.size, src.maxBytes, false);
+    }
+    const buffer = src.kind === 'url' ? await download(src.url, onProgress, src.maxBytes) : await src.read();
 
     if (buffer.byteLength < 12 || new DataView(buffer).getUint32(0, true) !== GLB_MAGIC) {
         throw new Error(src.kind === 'url'
@@ -347,14 +367,14 @@ export class ModelLayer implements CustomLayerInterface {
         let pending = cache.get(key);
         if (!pending) {
             const message = src.kind === 'url' ? 'Downloading model…' : 'Reading file from this device…';
-            setStatus({ state: 'loading', message, progress: src.kind === 'url' ? 0 : null, info: null });
+            setStatus({ state: 'loading', message, progress: src.kind === 'url' ? 0 : null, info: null, oversize: null });
             pending = loadModel(model, src, (progress) => {
                 setStatus({ state: 'loading', message, progress });
             });
             cache.set(key, pending);
             pending.catch(() => cache.delete(key));
         } else {
-            setStatus({ state: 'loading', message: 'Preparing model…', progress: null });
+            setStatus({ state: 'loading', message: 'Preparing model…', progress: null, oversize: null });
         }
 
         try {
@@ -367,6 +387,10 @@ export class ModelLayer implements CustomLayerInterface {
             this.map?.triggerRepaint();
         } catch (err) {
             if (this.removed) return;
+            if (err instanceof OversizeError) {
+                setStatus({ state: 'error', message: err.message, progress: null, info: null, oversize: { bytes: err.bytes, limit: err.limit } });
+                return;
+            }
             console.error('[plugin-3d-models]', err);
             setStatus({ state: 'error', message: err instanceof Error ? err.message : String(err), progress: null, info: null });
         }
