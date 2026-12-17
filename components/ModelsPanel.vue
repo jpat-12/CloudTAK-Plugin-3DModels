@@ -24,8 +24,9 @@
                     Loading the model list…
                 </div>
                 <div
-                    v-if='catalog.manifest.state === "error"'
-                    class='small text-danger'
+                    v-if='catalog.manifest.state !== "loading" && catalog.manifest.message'
+                    class='small'
+                    :class='catalog.manifest.state === "error" ? "text-danger" : "text-warning"'
                     v-text='catalog.manifest.message'
                 />
                 <div
@@ -99,6 +100,30 @@
                             >
                         </div>
                         <div
+                            v-if='pending'
+                            class='small d-flex flex-column gap-1'
+                        >
+                            <span class='text-warning'>
+                                {{ pending.name }} is {{ formatBytes(pending.size) }}, above the
+                                {{ formatBytes(catalog.limits.maxModelBytes) }} limit for this CloudTAK.
+                                Large models can freeze the browser.
+                            </span>
+                            <div class='d-flex gap-2'>
+                                <button
+                                    class='btn btn-sm'
+                                    @click='openPending()'
+                                >
+                                    Open anyway
+                                </button>
+                                <button
+                                    class='btn btn-sm btn-ghost-secondary'
+                                    @click='pending = null'
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                        <div
                             v-if='openError'
                             class='small text-danger'
                             v-text='openError'
@@ -125,12 +150,16 @@ import { catalog, loadManifest, type ModelDefinition } from '../lib/models.ts';
 import { settings } from '../lib/settings.ts';
 import { openLocalFile, restoreLocalModels } from '../lib/local-models.ts';
 import { currentMap } from '../lib/controller.ts';
+import { allowedOversize } from '../lib/oversize.ts';
+import { formatBytes } from '../lib/manifest-schema.ts';
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const keep = ref(true);
 const unlit = ref(true);
 const opening = ref(false);
 const openError = ref('');
+/** A file above the size limit, waiting for Open anyway / Cancel. */
+const pending = ref<File | null>(null);
 
 
 onMounted(() => {
@@ -149,6 +178,26 @@ async function onFile(e: Event): Promise<void> {
     if (!file) return;
 
     openError.value = '';
+    pending.value = null;
+    const { maxModelBytes, oversize } = catalog.limits;
+    if (file.size > maxModelBytes) {
+        if (oversize === 'refuse') {
+            openError.value = `${file.name} is ${formatBytes(file.size)}, above the ${formatBytes(maxModelBytes)} limit for this CloudTAK. Shrink it with tools/optimize-model.mjs first.`;
+        } else {
+            pending.value = file;
+        }
+        return;
+    }
+    await open(file, false);
+}
+
+async function openPending(): Promise<void> {
+    const file = pending.value;
+    pending.value = null;
+    if (file) await open(file, true);
+}
+
+async function open(file: File, oversized: boolean): Promise<void> {
     opening.value = true;
     const centre = currentMap()?.getCenter();
     try {
@@ -158,12 +207,16 @@ async function onFile(e: Event): Promise<void> {
             lat: centre?.lat ?? 0,
             lon: centre?.lng ?? 0
         });
+        if (oversized) allowedOversize.add(model.id);
         settings[model.id].visible = true;
     } catch (err) {
         openError.value = err instanceof Error ? err.message : String(err);
         // Opened, but could not be kept: still show it.
         const model = (err as { model?: ModelDefinition }).model;
-        if (model) settings[model.id].visible = true;
+        if (model) {
+            if (oversized) allowedOversize.add(model.id);
+            settings[model.id].visible = true;
+        }
     } finally {
         opening.value = false;
     }
