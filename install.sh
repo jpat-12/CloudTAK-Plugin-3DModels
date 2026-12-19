@@ -127,7 +127,9 @@ if [ "$LAYOUT" = "app" ]; then
         done
     fi
 
-    cp "$ENV_FILE" "$ENV_FILE.bak"
+    # -p keeps .env's own permissions: the backup holds the same secrets, so it must not
+    # come out readable by other users.
+    cp -p "$ENV_FILE" "$ENV_FILE.bak"
     grep -vE '^WEB_PLUGINS=' "$ENV_FILE.bak" > "$ENV_FILE" || true
     [ -n "$new" ] && echo "WEB_PLUGINS=$new" >> "$ENV_FILE"
     echo "Updated $ENV_FILE (backup: .env.bak)"
