@@ -211,6 +211,32 @@ The build clones from GitHub, so push changes (and the GLBs) before rebuilding. 
 folder into `app/plugins/` by hand does not work: CloudTAK's `.dockerignore` leaves plugin
 folders out of the image build.
 
+### On an infra-TAK server
+
+infra-TAK keeps CloudTAK in `~/CloudTAK` of the user that runs the console. As that user, with
+your [model pack](#hosting-your-own-models) already pushed:
+
+```bash
+git clone https://github.com/jpat-12/CloudTAK-Plugin-3DModels.git
+cd CloudTAK-Plugin-3DModels
+./install.sh --pack https://github.com/<you>/<your-model-pack>.git
+```
+
+The rebuild takes 5 to 15 minutes; don't start a CloudTAK update or plugin install in the
+infra-TAK console meanwhile. Then in CloudTAK: **Settings → Refresh App**, and open
+**3D Models** in the menu.
+
+- **The pack's repo must be readable without a password.** CloudTAK clones it during the image
+  build, which has no GitHub login. Only put models in it that you can publish.
+- **To check the models are served**, open `https://<your CloudTAK address>/plugin-3d-models/models.json`.
+  It should show your list, not the CloudTAK page.
+- **To change models**, push the pack and run the same `./install.sh --pack …` again.
+- **infra-TAK updates.** The plugin and pack are listed in `WEB_PLUGINS` in `~/CloudTAK/.env`, and
+  infra-TAK keeps settings it doesn't know when it rewrites that file. So a CloudTAK **Update** or
+  **Deploy** should clone both again. This comes from reading infra-TAK's code, not from a test:
+  if **3D Models** is gone afterwards, check that line and run `install.sh` again.
+- 3D Models isn't in infra-TAK's own plugin list, so the console doesn't show or update it.
+
 ### Older CloudTAK (`api/web/` layout)
 
 `./install.sh --pack /path/to/your-model-pack /path/to/CloudTAK` detects it and copies the
