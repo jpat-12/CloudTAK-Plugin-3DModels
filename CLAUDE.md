@@ -23,7 +23,7 @@ CloudTAK and 3D-model specifics. README.md has the user-facing detail.
 - After any rebuild users need **Settings → Refresh App**.
 
 ## Supported CloudTAK
-- Lint + type-check pass against **CloudTAK 14.17.3** (`tools/check.sh`, 2026-12-16) and 14.3.0.
+- Lint + type-check pass against **CloudTAK 14.19.2** (`tools/check.sh`, 2026-12-22), 14.17.3 and 14.3.0.
   Rendering was tested against 14.1.1 (MapLibre GL JS 6.19). The `api/web/` layout path of
   `install.sh` is untested. Update this line and the README's "Develop" section when you
   re-verify.
@@ -33,6 +33,7 @@ CloudTAK and 3D-model specifics. README.md has the user-facing detail.
   `tools/check.sh /path/to/CloudTAK`. This is what CloudTAK's image build runs; it must pass.
 - models.json checks: `node --test tools/test-manifest.mjs` (Node 22.18+, runs the `.ts` directly).
 - Shrink a model: `cd tools && npm install && node optimize-model.mjs in.glb out.glb`.
+- Sample pack for a release: `tools/build-sample-pack.sh <downloaded.glb>` (the GLB is not committed).
 - Re-vendor three.js: `tools/vendor-three.sh` (see `vendor/three/README.md`).
 - Manual test: `VERIFY.md`.
 

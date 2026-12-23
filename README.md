@@ -207,7 +207,7 @@ each into `app/plugins/` and copies its `public/` into the web app:
 ./install.sh --pack https://github.com/<you>/<your-model-pack>.git /path/to/CloudTAK
 ./install.sh /path/to/CloudTAK          # plugin only: users can still open their own files
 ./install.sh --remove --pack https://github.com/<you>/<your-model-pack>.git /path/to/CloudTAK
-./install.sh --url https://github.com/jpat-12/CloudTAK-Plugin-3DModels.git#v0.2.0 /path/to/CloudTAK   # pin a version
+./install.sh --url https://github.com/jpat-12/CloudTAK-Plugin-3DModels.git#<tag> /path/to/CloudTAK   # pin a released version
 ```
 
 The build clones from GitHub, so push changes (and the GLBs) before rebuilding. Copying the
@@ -295,6 +295,7 @@ vendor/three/               vendored three.js r187 + hand-written .d.ts (see its
 schema/models.schema.json   JSON Schema for models.json (editors, a pack's CI)
 examples/model-pack/        template for an organization's model pack
 tools/optimize-model.mjs    shrink a GLB for the web (gltf-transform)
+tools/build-sample-pack.sh  zip the IU Memorial Stadium sample pack for a release
 tools/check.sh              lint + type-check inside a CloudTAK checkout
 tools/test-manifest.mjs     tests for the models.json rules
 VERIFY.md                   manual test: load, place, adjust, copy placement
@@ -313,7 +314,7 @@ cd /path/to/CloudTAK/app && npm install
 node --test tools/test-manifest.mjs      # the models.json rules (Node 22.18+)
 ```
 
-Lint and type-check pass against CloudTAK 14.17.3 (2026-12-16) and 14.3.0
+Lint and type-check pass against CloudTAK 14.19.2 (2026-12-22), 14.17.3 and 14.3.0
 (`dfpc-coe/CloudTAK@23ce6fc`, 2026-11-26); rendering was first tested against 14.1.1 with
 MapLibre GL JS 6.19. The older `api/web/` layout is supported by `install.sh` but was not tested.
 [`VERIFY.md`](VERIFY.md) is the manual test to run in a browser before a release.
