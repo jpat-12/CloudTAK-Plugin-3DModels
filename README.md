@@ -1,7 +1,37 @@
 # CloudTAK Plugin — 3D Models
 
-Puts real 3D models (glTF/GLB) on the CloudTAK map, for any organization running CloudTAK.
-Models come from two places:
+Puts real 3D models, such as a scan of a building or a stadium, on the CloudTAK map.
+
+**New to TAK?** TAK (Team Awareness Kit) is a family of map apps that show a team where everyone is.
+[CloudTAK](https://github.com/dfpc-coe/CloudTAK) is the one that runs in a web browser, from a server your
+organization hosts. A **GLB** (`.glb`) is a common 3D model file. Many 3D scanning apps can export one, and sites such as
+Sketchfab offer them.
+
+## Quick start
+
+**I use CloudTAK and the plugin is already there:** open the menu → **3D Models**. Switch a model on and click
+**Fly to**, or click **Open a model file** to look at a `.glb` from your own computer.
+
+**I run the CloudTAK server.** You need CloudTAK running in Docker, a login that can use `docker`, and git. On that server:
+
+```sh
+git clone https://github.com/jpat-12/CloudTAK-Plugin-3DModels.git
+cd CloudTAK-Plugin-3DModels
+./install.sh /path/to/CloudTAK        # the folder is ~/CloudTAK if you leave it out
+```
+
+This rebuilds CloudTAK, which can take 5 to 15 minutes. Then, in CloudTAK, choose **Settings → Refresh App**. Users can
+open their own model files straight away. To give everyone the same models, see
+[Hosting your own models](#hosting-your-own-models).
+
+| To… | Do this |
+|---|---|
+| **Update** | `git pull`, then run the same `./install.sh` command again |
+| **Remove** | `./install.sh --remove /path/to/CloudTAK` |
+| **Fix "3D Models isn't in the menu"** | **Settings → Refresh App**. A normal page reload keeps the old version |
+| **Fix "the model is in the wrong place or size"** | Open **Adjust placement** on the model's card |
+
+## Where models come from
 
 - **Hosted by your organization.** The CloudTAK admin publishes a `models.json` and the model
   files. Every user of that CloudTAK sees them in the panel. Nothing about any one organization
@@ -31,33 +61,6 @@ Only CloudTAK web users see the models. ATAK, WinTAK and iTAK clients do not.
   CC BY models), and in the panel.
 - three.js loads only when a user first shows a model (a separate ~160 kB gzipped chunk), so
   CloudTAK's startup is unaffected.
-
-## Layout
-
-The repo root is the plugin folder, so CloudTAK's built-in `WEB_PLUGINS` can install it as is.
-
-```
-index.ts                    entry: install / enable / disable
-components/ModelsPanel.vue  the menu panel: model lists and "Open a model file"
-components/ModelCard.vue    one model: switch, status, placement editor, credit
-lib/models.ts               model types, and loading models.json
-lib/manifest-schema.ts      the models.json rules and their error messages
-lib/oversize.ts             the model file size limit
-lib/local-models.ts         models opened from the user's device (memory / IndexedDB)
-lib/settings.ts             per-user show/placement settings (localStorage)
-lib/controller.ts           adds/removes map layers; re-adds them after a basemap change
-lib/model-layer.ts          the three.js custom layer and GLB loading
-lib/cloudtak-ui.ts          the one reach into CloudTAK internals (MenuTemplate)
-vendor/three/               vendored three.js r187 + hand-written .d.ts (see its README)
-schema/models.schema.json   JSON Schema for models.json (editors, a pack's CI)
-examples/model-pack/        template for an organization's model pack
-tools/optimize-model.mjs    shrink a GLB for the web (gltf-transform)
-tools/check.sh              lint + type-check inside a CloudTAK checkout
-tools/test-manifest.mjs     tests for the models.json rules
-VERIFY.md                   manual test: load, place, adjust, copy placement
-CLAUDE.md                   notes for coding agents
-install.sh                  add to a CloudTAK deployment and rebuild
-```
 
 ## Hosting your own models
 
@@ -211,6 +214,32 @@ The build clones from GitHub, so push changes (and the GLBs) before rebuilding. 
 folder into `app/plugins/` by hand does not work: CloudTAK's `.dockerignore` leaves plugin
 folders out of the image build.
 
+### On an infra-TAK server
+
+infra-TAK keeps CloudTAK in `~/CloudTAK` of the user that runs the console. As that user, with
+your [model pack](#hosting-your-own-models) already pushed:
+
+```bash
+git clone https://github.com/jpat-12/CloudTAK-Plugin-3DModels.git
+cd CloudTAK-Plugin-3DModels
+./install.sh --pack https://github.com/<you>/<your-model-pack>.git
+```
+
+The rebuild takes 5 to 15 minutes; don't start a CloudTAK update or plugin install in the
+infra-TAK console meanwhile. Then in CloudTAK: **Settings → Refresh App**, and open
+**3D Models** in the menu.
+
+- **The pack's repo must be readable without a password.** CloudTAK clones it during the image
+  build, which has no GitHub login. Only put models in it that you can publish.
+- **To check the models are served**, open `https://<your CloudTAK address>/plugin-3d-models/models.json`.
+  It should show your list, not the CloudTAK page.
+- **To change models**, push the pack and run the same `./install.sh --pack …` again.
+- **infra-TAK updates.** The plugin and pack are listed in `WEB_PLUGINS` in `~/CloudTAK/.env`, and
+  infra-TAK keeps settings it doesn't know when it rewrites that file. So a CloudTAK **Update** or
+  **Deploy** should clone both again. This comes from reading infra-TAK's code, not from a test:
+  if **3D Models** is gone afterwards, check that line and run `install.sh` again.
+- 3D Models isn't in infra-TAK's own plugin list, so the console doesn't show or update it.
+
 ### Older CloudTAK (`api/web/` layout)
 
 `./install.sh --pack /path/to/your-model-pack /path/to/CloudTAK` detects it and copies the
@@ -245,6 +274,33 @@ the service worker serves the old bundle.
   unlit by default (`"unlit": true` in `models.json`, or the photogrammetry tick box for a
   local file).
 - **Draw order.** Models go below the first symbol layer, so labels and CoT markers stay on top.
+
+## Files in this repository
+
+The repo root is the plugin folder, so CloudTAK's built-in `WEB_PLUGINS` can install it as is.
+
+```
+index.ts                    entry: install / enable / disable
+components/ModelsPanel.vue  the menu panel: model lists and "Open a model file"
+components/ModelCard.vue    one model: switch, status, placement editor, credit
+lib/models.ts               model types, and loading models.json
+lib/manifest-schema.ts      the models.json rules and their error messages
+lib/oversize.ts             the model file size limit
+lib/local-models.ts         models opened from the user's device (memory / IndexedDB)
+lib/settings.ts             per-user show/placement settings (localStorage)
+lib/controller.ts           adds/removes map layers; re-adds them after a basemap change
+lib/model-layer.ts          the three.js custom layer and GLB loading
+lib/cloudtak-ui.ts          the one reach into CloudTAK internals (MenuTemplate)
+vendor/three/               vendored three.js r187 + hand-written .d.ts (see its README)
+schema/models.schema.json   JSON Schema for models.json (editors, a pack's CI)
+examples/model-pack/        template for an organization's model pack
+tools/optimize-model.mjs    shrink a GLB for the web (gltf-transform)
+tools/check.sh              lint + type-check inside a CloudTAK checkout
+tools/test-manifest.mjs     tests for the models.json rules
+VERIFY.md                   manual test: load, place, adjust, copy placement
+CLAUDE.md                   notes for coding agents
+install.sh                  add to a CloudTAK deployment and rebuild
+```
 
 ## Develop
 

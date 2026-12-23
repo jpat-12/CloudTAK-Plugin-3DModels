@@ -14,8 +14,8 @@ The example `models.json` lists the IU Memorial Stadium scan. Replace it with yo
 
 ## Make your own
 
-1. Copy this folder into a new git repo (it can be private if your CloudTAK build can clone
-   it).
+1. Copy this folder into a new public git repo. CloudTAK's image build clones it without a
+   login, so a private repo fails the build unless you give that build its own access.
 2. Shrink each model with the plugin's `tools/optimize-model.mjs`, and put the `.glb` in
    `public/plugin-3d-models/`. Commit GLBs with plain git, not Git LFS: CloudTAK's build clones
    with plain git.
