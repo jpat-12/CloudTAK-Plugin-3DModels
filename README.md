@@ -2,6 +2,12 @@
 
 Puts real 3D models, such as a scan of a building or a stadium, on the CloudTAK map.
 
+## What it looks like
+
+![A stadium model standing on a tilted map, with the 3D Models panel beside it listing two models, each with an on or off switch, Fly to and Adjust placement buttons](docs/images/3d-models-panel.png)
+
+*The 3D Models panel with one model switched on. Made-up stadium and map; this is the plugin's own panel shown outside CloudTAK.*
+
 **New to TAK?** TAK (Team Awareness Kit) is a family of map apps that show a team where everyone is.
 [CloudTAK](https://github.com/dfpc-coe/CloudTAK) is the one that runs in a web browser, from a server your
 organization hosts. A **GLB** (`.glb`) is a common 3D model file. Many 3D scanning apps can export one, and sites such as
